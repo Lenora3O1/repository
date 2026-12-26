@@ -390,7 +390,7 @@ module.exports = function registerResidentRoutes(app, d) {
     const cur = db.prepare('SELECT * FROM resident_records WHERE id=? AND tenant_id=? AND community_id=? AND category=?').get(Number(req.params.id), t.tid, t.cid, t.category);
     if (!cur) return res.status(404).json({ error: '找不到這筆資料' });
     db.prepare('DELETE FROM resident_records WHERE id=?').run(cur.id);
-    db.prepare('UPDATE resident_imports SET row_count=MAX(row_count-1,0) WHERE id=?').run(cur.import_id);
+    db.prepare('UPDATE resident_imports SET row_count=CASE WHEN row_count>1 THEN row_count-1 ELSE 0 END WHERE id=?').run(cur.import_id);
     const summary = `刪除：${cur.name || '—'}`;
     log(t, { category: t.category, record_id: cur.id, unit: unitLabel(cur), action: 'delete', summary, before: cur });
     const synced = t.category === 'residents-contact' ? 0 : autoSync(t, new Set([unitKey(cur)]), summary);

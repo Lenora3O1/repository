@@ -4,7 +4,15 @@ const path = require('path');
 const crypto = require('crypto');
 
 const { DATA_DIR } = require('./data-dir');
-const db = new Database(path.join(DATA_DIR, 'data.sqlite'));
+// 資料庫：有設定 DATABASE_URL 就用 PostgreSQL（正式環境），否則用 SQLite 檔案（本機測試）
+const rawDb = process.env.DATABASE_URL
+  ? new (require('./pg-sync').PgSyncDatabase)(process.env.DATABASE_URL)
+  : new Database(path.join(DATA_DIR, 'data.sqlite'));
+if (rawDb.isPg) console.log('[db] 使用 PostgreSQL 資料庫');
+// 測試用比對模式（DB_SHADOW_URL）：同時寫 SQLite 與 PostgreSQL 並比對結果，正式環境不要設定
+const db = !rawDb.isPg && process.env.DB_SHADOW_URL ? require('./shadow-db')(rawDb, process.env.DB_SHADOW_URL, process.env.DB_SHADOW_LOG || path.join(DATA_DIR, 'shadow.log')) : rawDb;
+// PostgreSQL 模式：上傳檔案與設定檔同步存進資料庫（免費主機重啟後資料夾會清空）
+db.fileStore = rawDb.isPg ? require('./file-store')(db, DATA_DIR) : null;
 // 個資欄位加密（金鑰：環境變數 DATA_ENCRYPTION_KEY）。金鑰不對時停止啟動，避免把資料寫壞。
 db.fieldCrypto = require('./field-crypto')(db);
 if (!db.fieldCrypto.keyState.ok) { console.error('==================================================================\n[資安] ' + db.fieldCrypto.keyState.error + '\n=================================================================='); process.exit(1); }

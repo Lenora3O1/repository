@@ -1,10 +1,10 @@
 # Render Blueprint：在 Render 選「New → Blueprint」，選這個 GitHub repository 就會照這裡建立服務。
-# SQLite 資料庫與上傳檔案放在持久磁碟（/data）；持久磁碟需要付費方案（Starter 以上），免費方案不能掛磁碟。
+# 資料與上傳檔案都存在 PostgreSQL（DATABASE_URL），主機不需要磁碟，可以使用免費方案。
 services:
   - type: web
     name: hesi-property
     runtime: node
-    plan: starter
+    plan: free
     region: singapore
     buildCommand: npm install
     startCommand: npm start
@@ -13,15 +13,13 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "22"
-      - key: DATA_DIR
-        value: /data
+      - key: DATABASE_URL
+        sync: false
       - key: SESSION_SECRET
         generateValue: true
       - key: ADMIN_USER
         sync: false
       - key: ADMIN_PASS
         sync: false
-    disk:
-      name: data
-      mountPath: /data
-      sizeGB: 1
+      - key: DATA_ENCRYPTION_KEY
+        sync: false

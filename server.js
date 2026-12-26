@@ -2167,7 +2167,7 @@ app.get('/api/company/attendance/bootstrap',requireCompanyAdmin,(req,res)=>{
 app.post('/api/company/attendance/locations',requireCompanyAdmin,requireCompanyPermission('attendance'),(req,res)=>{
   const c=attendanceCommunityForCompany(req,req.body?.community_id); if(!c)return res.status(400).json({error:'請選擇本公司的啟用社區'});
   const type=attendanceCleanType(req.body?.location_type), name=String(req.body?.name||'').trim(); if(!name)return res.status(400).json({error:'請輸入地點名稱'});
-  const rules=attendancePlatformRules(); const radius=Math.max(5,Math.min(1000,Number(req.body?.radius_m|| (type==='attendance'?rules.default_checkin_radius_m:rules.patrol_qr_radius_m))));
+  const rules=attendancePlatformRules(); const radiusDefault=type==='attendance'?rules.default_checkin_radius_m:rules.patrol_qr_radius_m; const radiusIn=Number(req.body?.radius_m||radiusDefault); const radius=Math.max(5,Math.min(1000,Number.isFinite(radiusIn)?radiusIn:radiusDefault));
   let lat=req.body?.lat===''||req.body?.lat==null?null:Number(req.body.lat), lng=req.body?.lng===''||req.body?.lng==null?null:Number(req.body.lng);
   if(!Number.isFinite(lat))lat=null; if(!Number.isFinite(lng))lng=null;
   const token=`P-${crypto.randomBytes(12).toString('hex').toUpperCase()}`; const t=now();
@@ -2178,7 +2178,7 @@ app.put('/api/company/attendance/locations/:id',requireCompanyAdmin,requireCompa
   const id=Number(req.params.id), row=db.prepare('SELECT * FROM attendance_locations WHERE id=? AND tenant_id=?').get(id,tenantId(req)); if(!row)return res.status(404).json({error:'找不到地點'});
   const c=attendanceCommunityForCompany(req,req.body?.community_id??row.community_id); if(!c)return res.status(400).json({error:'請選擇本公司的啟用社區'});
   const type=attendanceCleanType(req.body?.location_type||row.location_type), name=String(req.body?.name??row.name).trim(); if(!name)return res.status(400).json({error:'地點名稱不可空白'});
-  const radius=Math.max(5,Math.min(1000,Number(req.body?.radius_m??row.radius_m))); let lat=req.body?.lat===''||req.body?.lat==null?null:Number(req.body.lat),lng=req.body?.lng===''||req.body?.lng==null?null:Number(req.body.lng); if(!Number.isFinite(lat))lat=null;if(!Number.isFinite(lng))lng=null;
+  const radiusIn=Number(req.body?.radius_m??row.radius_m); const radius=Math.max(5,Math.min(1000,Number.isFinite(radiusIn)?radiusIn:Number(row.radius_m)||30)); let lat=req.body?.lat===''||req.body?.lat==null?null:Number(req.body.lat),lng=req.body?.lng===''||req.body?.lng==null?null:Number(req.body.lng); if(!Number.isFinite(lat))lat=null;if(!Number.isFinite(lng))lng=null;
   const active=req.body?.is_active===undefined?!!row.is_active:!!req.body.is_active; const address=String(req.body?.address??row.address??'').trim().slice(0,500), placeId=String(req.body?.place_id??row.place_id??'').trim().slice(0,200); db.prepare('UPDATE attendance_locations SET community_id=?,location_type=?,name=?,lat=?,lng=?,radius_m=?,is_active=?,updated_at=?,address=?,place_id=? WHERE id=? AND tenant_id=?').run(c.id,type,name,lat,lng,radius,active?1:0,now(),address,placeId,id,tenantId(req));
   res.json({success:true,location:attendanceLocationPayload(db.prepare('SELECT * FROM attendance_locations WHERE id=?').get(id))});
 });
@@ -2892,7 +2892,7 @@ require('./legal-letter-routes')(app,{db,getUser,tenantId,now,requireStaffFiller
 require('./dashboard-routes')(app,{db,getUser,tenantId,effectivePermissions,requireCompanyAdmin,getSiteAssignments,org:orgApi,payroll,equip:equipApi,contracts:contractApi,acct:acctApi,ar:arApi,ap:apApi,interview:interviewApi,plans:plansApi});
 
 // 主機健康檢查（Render Health Check Path 填 /healthz）
-app.get('/healthz',(req,res)=>{try{db.prepare('SELECT 1').get();res.json({ok:true,persistent_storage:!DATA_EPHEMERAL});}catch(e){res.status(500).json({ok:false});}});
+app.get('/healthz',(req,res)=>{try{db.prepare('SELECT 1').get();res.json({ok:true,database:db.isPg?'postgres':'sqlite',persistent_storage:!!db.isPg||!DATA_EPHEMERAL});}catch(e){res.status(500).json({ok:false});}});
 const backupApi=require('./backup')({db,DATA_DIR});backupApi.schedule();
 const twofa=require('./twofactor')({db,DATA_DIR,now,fieldCrypto:db.fieldCrypto,security});
 securityApi=require('./security-routes')(app,{db,getUser,tenantId,now,requireCompanyAdmin,requireSuperAdmin,twofa,security,fieldCrypto:db.fieldCrypto,effectivePermissions,getOrg:()=>orgApi,finishStaffLogin,recordLoginFail,lockMessage,isOwnerAccount,backup:backupApi,uploadScan});

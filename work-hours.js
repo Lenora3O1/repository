@@ -129,12 +129,12 @@ module.exports = function registerWorkHours(app, d) {
   const shiftById = (cfg, id) => cfg.shifts.find(s => s.id === id) || null;
   // ---------- 某人某天的上下班時段 ----------
   // 順序：① 個人例外（公司內勤、督導、主管或特殊情況）② 當天所在社區的合約「派駐配置」時段（依職位）③ 公司預設班別
-  db.exec(`CREATE TABLE IF NOT EXISTS staff_shift_exceptions (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, staff_id INTEGER NOT NULL, start TEXT NOT NULL, end TEXT NOT NULL, break_min INTEGER NOT NULL DEFAULT 0,
+  db.exec(`CREATE TABLE IF NOT EXISTS staff_shift_exceptions (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, staff_id INTEGER NOT NULL, start TEXT NOT NULL, "end" TEXT NOT NULL, break_min INTEGER NOT NULL DEFAULT 0,
     from_date TEXT NOT NULL, to_date TEXT DEFAULT '', reason TEXT NOT NULL DEFAULT '', created_by TEXT DEFAULT '', created_at TEXT NOT NULL, removed_at TEXT DEFAULT '', removed_by TEXT DEFAULT '');
     CREATE INDEX IF NOT EXISTS idx_shift_exc ON staff_shift_exceptions(tenant_id,staff_id);`);
   // 舊版「工時設定 → 個人固定班別」轉成個人例外（只做一次）
   try { for (const r of db.prepare('SELECT tenant_id,config_json FROM work_time_settings').all()) { const c = parse(r.config_json, {}); const ps = c.person_shift || {}; if (!Object.keys(ps).length) continue; const shifts = Array.isArray(c.shifts) && c.shifts.length ? c.shifts : DEFAULTS.shifts;
-    for (const [sid, id] of Object.entries(ps)) { const sh = shifts.find(x => x.id === id); if (sh) db.prepare('INSERT INTO staff_shift_exceptions (tenant_id,staff_id,start,end,break_min,from_date,reason,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?)').run(r.tenant_id, Number(sid), sh.start, sh.end, sh.break_min || 0, '2000-01-01', '由「工時設定 → 個人固定班別」轉入', '系統', now()); }
+    for (const [sid, id] of Object.entries(ps)) { const sh = shifts.find(x => x.id === id); if (sh) db.prepare('INSERT INTO staff_shift_exceptions (tenant_id,staff_id,start,"end",break_min,from_date,reason,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?)').run(r.tenant_id, Number(sid), sh.start, sh.end, sh.break_min || 0, '2000-01-01', '由「工時設定 → 個人固定班別」轉入', '系統', now()); }
     c.person_shift = {}; db.prepare('UPDATE work_time_settings SET config_json=? WHERE tenant_id=?').run(JSON.stringify(c), r.tenant_id); } } catch (e) { console.error('[個人班別轉換]', e.message); }
   function shiftContext(tid) {
     const exc = new Map(); for (const x of db.prepare("SELECT * FROM staff_shift_exceptions WHERE tenant_id=? AND COALESCE(removed_at,'')='' ORDER BY from_date").all(tid)) { if (!exc.has(x.staff_id)) exc.set(x.staff_id, []); exc.get(x.staff_id).push(x); }
@@ -504,7 +504,7 @@ module.exports = function registerWorkHours(app, d) {
     const br = Math.max(0, Math.min(240, Math.round(Number(b.break_min) || 0)));
     const from = isDate(b.from_date) ? b.from_date : todayTW(); const to = isDate(b.to_date) ? b.to_date : ''; if (to && to < from) throw err('結束日不能早於開始日');
     const reason = str(b.reason, 200); if (!reason) throw err('請填寫原因（例如：公司內勤統一時段、督導巡區時段、經公司同意的個人時段）');
-    db.prepare('INSERT INTO staff_shift_exceptions (tenant_id,staff_id,start,end,break_min,from_date,to_date,reason,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)').run(tid, sid, b.start, b.end, br, from, to, reason, by(u), now());
+    db.prepare('INSERT INTO staff_shift_exceptions (tenant_id,staff_id,start,"end",break_min,from_date,to_date,reason,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)').run(tid, sid, b.start, b.end, br, from, to, reason, by(u), now());
     memo.clear(); res.json({ success: true });
   }));
   app.post(`${C}/person-shifts/:staffId/:id/remove`, requireCompanyAdmin, wrap((req, res) => {
@@ -519,7 +519,7 @@ module.exports = function registerWorkHours(app, d) {
 
   // ---------- 上下班時段（現場）與社區經理申請變更 ----------
   db.exec(`CREATE TABLE IF NOT EXISTS shift_change_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, community_id INTEGER NOT NULL, contract_id INTEGER NOT NULL, row_index INTEGER NOT NULL,
-    position_id TEXT DEFAULT '', position_name TEXT DEFAULT '', shift TEXT DEFAULT '', old_json TEXT DEFAULT '{}', start TEXT NOT NULL, end TEXT NOT NULL, break_min INTEGER NOT NULL DEFAULT 0, effective_from TEXT NOT NULL,
+    position_id TEXT DEFAULT '', position_name TEXT DEFAULT '', shift TEXT DEFAULT '', old_json TEXT DEFAULT '{}', start TEXT NOT NULL, "end" TEXT NOT NULL, break_min INTEGER NOT NULL DEFAULT 0, effective_from TEXT NOT NULL,
     basis TEXT NOT NULL DEFAULT '', reason TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'pending', requested_by INTEGER, requester_name TEXT DEFAULT '', created_at TEXT NOT NULL,
     decided_by TEXT DEFAULT '', decided_at TEXT, comment TEXT DEFAULT '');
     CREATE INDEX IF NOT EXISTS idx_shift_req ON shift_change_requests(tenant_id,status);`);
@@ -555,7 +555,7 @@ module.exports = function registerWorkHours(app, d) {
     const from = str(b.effective_from, 10); if (!isDate(from) || from < todayTW()) throw err('生效日不能早於今天');
     const basis = str(b.basis, 300); if (!basis) throw err('請填寫社區同意的依據（例如：11/3 管委會會議決議、主委書面同意）');
     if (db.prepare("SELECT 1 FROM shift_change_requests WHERE tenant_id=? AND contract_id=? AND row_index=? AND status='pending'").get(tid, row.contract_id, row.row_index)) throw err('這個職位已經有一筆申請在審核中');
-    const info = db.prepare('INSERT INTO shift_change_requests (tenant_id,community_id,contract_id,row_index,position_id,position_name,shift,old_json,start,end,break_min,effective_from,basis,reason,requested_by,requester_name,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+    const info = db.prepare('INSERT INTO shift_change_requests (tenant_id,community_id,contract_id,row_index,position_id,position_name,shift,old_json,start,"end",break_min,effective_from,basis,reason,requested_by,requester_name,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
       .run(tid, cid, row.contract_id, row.row_index, row.position_id, row.position_name, row.shift, JSON.stringify(row.current || {}), b.start, b.end, br, from, basis, str(b.reason, 300), u.id, u.name, now());
     res.json({ success: true, id: Number(info.lastInsertRowid) });
   }));
