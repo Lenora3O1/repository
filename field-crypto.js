@@ -66,8 +66,10 @@ module.exports = function installFieldCrypto(db) {
     return proxy;
   };
   // SQL 裡可用：enc_field(值, 是否固定加密)、enc_eq(值)（查詢身分證是否重複時用）
-  db.function('enc_field', { deterministic: false }, (v, det) => enc(v, !!det));
-  db.function('enc_eq', { deterministic: true }, v => enc(v, true));
+  if (!db.isPg) {
+    db.function('enc_field', { deterministic: false }, (v, det) => enc(v, !!det));
+    db.function('enc_eq', { deterministic: true }, v => enc(v, true));
+  }
 
   // 金鑰檢查：資料庫裡記一筆「用目前金鑰加密的檢查值」，之後開機若金鑰不同或不見了就停止啟動，避免把資料寫壞
   db.exec("CREATE TABLE IF NOT EXISTS sec_meta (k TEXT PRIMARY KEY, v TEXT)");
@@ -84,6 +86,23 @@ module.exports = function installFieldCrypto(db) {
   function activate() {
     if (!keys || !keyState.ok) return { encrypted: 0 };
     let n = 0;
+    if (db.isPg) {
+      // PostgreSQL：沒有 JS 觸發器，改由連接層在每次寫入這幾個資料表後，把還是明文的欄位加密
+      const pgEncrypt = (t, c, det) => {
+        const rows = origPrepare(`SELECT ctid::text AS rid, ${c} AS v FROM ${t} WHERE ${c} IS NOT NULL AND ${c}<>'' AND substr(${c},1,4)<>'enc:'`).all();
+        for (const r of rows) origPrepare(`UPDATE ${t} SET ${c}=? WHERE ctid=?::tid`).run(enc(r.v, det), r.rid);
+        return rows.length;
+      };
+      const byTable = {};
+      for (const [t, c, det] of FIELDS) {
+        const cols = origPrepare(`PRAGMA table_info(${t})`).all().map(x => x.name); if (!cols.includes(c)) continue;
+        (byTable[t] = byTable[t] || []).push([c, !!det]);
+        n += pgEncrypt(t, c, !!det);
+      }
+      db.afterWrite = table => { const list = byTable[table]; if (list) for (const [c, det] of list) pgEncrypt(table, c, det); };
+      if (n) console.log(`[資安] 已將 ${n} 筆舊的個資欄位加密`);
+      return { encrypted: n };
+    }
     for (const [t, c, det] of FIELDS) {
       const cols = origPrepare(`PRAGMA table_info(${t})`).all().map(x => x.name); if (!cols.includes(c)) continue;
       const when = `NEW.${c} IS NOT NULL AND NEW.${c}<>'' AND substr(NEW.${c},1,4)<>'enc:'`;

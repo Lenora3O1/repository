@@ -40,33 +40,39 @@ npm start
 - 後台管理：http://localhost:3000/admin.html
   （預設帳密請見 `.env`，第一次上線請務必修改）
 
-## 給完全沒有伺服器經驗的人：最簡單的上線方式（推薦 Zeabur）
+## 上線方式（Render ＋ PostgreSQL 資料庫）
 
-如果您只有一台自己的電腦、沒架設過伺服器，最快的方式是用「雲端平台」，
-不需要買主機、不需要懂 Linux 指令。這裡推薦 **Zeabur**（zeabur.com），
-介面有繁體中文、有免費方案，操作方式如下：
+系統資料（所有表單、人事、薪資、上傳檔案、設定）存在 **PostgreSQL 資料庫**，網站主機本身不存任何資料，
+所以主機重新部署、重開機、休眠都不會遺失資料，也可以使用免費方案。
 
-1. 到 GitHub（github.com）註冊一個免費帳號。
-2. 建立一個新的 Repository（儲存庫），把 `handover-system` 資料夾整個拖曳上傳
-   （GitHub 網頁上有「uploading an existing file」的功能，可以直接拖資料夾上去，
-   不需要用任何指令）。
-3. 到 Zeabur（zeabur.com）用 GitHub 帳號登入，建立一個新專案，
-   選擇「Deploy from GitHub」，選擇剛剛上傳的儲存庫，它會自動偵測是 Node.js 專案並開始部署。
-4. 部署完成後，到該服務的「Variables（環境變數）」分頁，
-   新增 `ADMIN_USER`、`ADMIN_PASS`、`SESSION_SECRET`、`DATA_DIR=/data` 這幾個變數
-   （值請自己填，`DATA_DIR` 請照打 `/data`）。
-5. 到「硬碟 / Volume」分頁，掛載一個 Volume，Mount Directory 填 `/data`
-   （這樣資料庫和上傳的範本檔才會永久保存，重新部署也不會消失）。
-6. 到「Domain（網域）」分頁點「產生網域」，就會得到一個像
-   `https://your-app.zeabur.app` 的網址，這就是正式的網站網址，
-   把它分享給社區經理（前台表單網址）和內勤同仁（後台網址請加 `/admin.html`）即可。
+1. **建立資料庫**（擇一）：
+   - Neon（neon.tech，免費方案不會到期，0.5 GB）：建立專案時區域選 **Singapore**，複製連線字串（`postgresql://…?sslmode=require`）。
+   - Render PostgreSQL（付費方案；免費方案 30 天後到期，不適合正式使用）：複製「Internal Database URL」。
+2. **Render 網站服務 → Environment** 新增：
+   - `DATABASE_URL`：上一步的連線字串
+   - `ADMIN_USER`、`ADMIN_PASS`、`SESSION_SECRET`、`DATA_ENCRYPTION_KEY`（見 SECURITY.md）
+   - 不需要設定 `DATA_DIR`，也不需要掛磁碟。
+3. 重新部署。啟動紀錄出現「[db] 使用 PostgreSQL 資料庫」就完成了，資料表會自動建立。
 
-完成以上步驟，系統就會 24 小時在雲端運作，不需要您自己的電腦一直開著。
+本機開發不設定 `DATABASE_URL` 時，會改用 SQLite 檔案（`data.sqlite`），方便測試。
+
+### 資料庫空間
+免費的 Neon 有 0.5 GB。系統資料本身很小；上傳的檔案（合約、SOP、假單證明、圖片）也存在資料庫裡，
+是主要的空間來源（單一檔案上限預設 25 MB，可用環境變數 `FILE_STORE_MAX_MB` 調整）。
+空間快滿時可升級資料庫方案，系統不用改。
+
+### 從備份還原、從舊的 SQLite 搬資料
+```
+# 1. 解開加密備份檔（得到 database.jsonl；舊版備份則是 data.sqlite）
+DATA_ENCRYPTION_KEY=... node scripts/restore-backup.js hesi-xxxx.tar.gz.enc ./restore
+# 2. 先讓系統用新的 DATABASE_URL 啟動一次（建立資料表）再停止，然後寫入資料（會清空目標資料庫）
+DATABASE_URL=... node scripts/restore-to-postgres.js ./restore/database.jsonl --yes
+```
+`restore-to-postgres.js` 也可以直接讀舊的 `data.sqlite`，把 SQLite 資料搬到 PostgreSQL。
 
 ## 部署到正式伺服器（進階／自有主機方式）
 
-這是一個標準的 Node.js + Express 應用，資料庫用 SQLite（單一檔案 `data.sqlite`），
-不需要額外的資料庫伺服器，因此有幾種常見部署方式：
+這是一個標準的 Node.js + Express 應用。設定 `DATABASE_URL` 時使用 PostgreSQL；沒有設定時使用 SQLite（單一檔案 `data.sqlite`）。
 
 ### 方式一：自有主機 / VPS
 1. 將整個專案上傳到伺服器（或用 git clone）。
@@ -81,13 +87,12 @@ npm start
 5. 前面架一台 Nginx 反向代理到 `localhost:3000`，並申請 HTTPS 憑證（例如 Let's Encrypt / certbot）。
    內部系統務必要有 HTTPS，避免登入密碼被竊聽。
 
-### 方式二：雲端 PaaS（如 Render、Railway、Zeabur 等）
-- 這類平台通常會抹除容器內的檔案系統，SQLite 檔案、上傳的範本檔在重新部署後可能消失，
-  建議掛載一個「持久化磁碟（Persistent Disk / Volume）」到專案根目錄（存放 `data.sqlite`
-  和 `uploads/` 資料夾），或改用平台提供的 PostgreSQL（見下方「後續可強化項目」）。
+### 方式二：雲端 PaaS（如 Render、Railway 等）
+- 請設定 `DATABASE_URL` 使用 PostgreSQL（見上方「上線方式」）。這類平台重新部署時會清空主機上的檔案，
+  使用 PostgreSQL 時資料與上傳檔案都在資料庫裡，不受影響。
 
 ### 資料備份
-- 定期備份 `data.sqlite`（所有填答紀錄）與 `uploads/templates/`（所有範本檔）即可完整備份系統資料。
+- 系統每天自動產生加密備份（設定見 SECURITY.md）。PostgreSQL 版的備份內含所有資料表與上傳檔案。
 
 ## 安全性注意事項
 
@@ -113,7 +118,9 @@ npm start
 ```
 handover-system/
 ├── server.js              # 主要伺服器與所有 API
-├── db.js                  # SQLite 資料庫初始化
+├── db.js                  # 資料庫初始化（PostgreSQL 或 SQLite）
+├── pg-sync.js / pg-worker.js # PostgreSQL 連接層（沿用 SQLite 寫法的 SQL，自動轉換）
+├── file-store.js          # PostgreSQL 模式：上傳檔案與設定檔存進資料庫
 ├── generate.js             # 套用範本產生 Word 檔的邏輯
 ├── config/questions.json   # 表單題目設定（也可透過後台介面編輯）
 ├── public/                 # 前台表單 + 後台管理頁面（純 HTML/CSS/JS）

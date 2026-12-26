@@ -12,7 +12,12 @@ function writable(dir) {
 
 let DATA_DIR = process.env.DATA_DIR || __dirname;
 let ephemeral = false;
-if (!writable(DATA_DIR)) {
+// 使用 PostgreSQL（DATABASE_URL）時，資料與上傳檔案都存在資料庫，本機資料夾只是快取，可以使用暫存位置
+const usesDatabase = !!process.env.DATABASE_URL;
+if (!writable(DATA_DIR) && usesDatabase) {
+  DATA_DIR = path.join(__dirname, 'data'); fs.mkdirSync(DATA_DIR, { recursive: true });
+  console.log(`[資料夾] 使用 PostgreSQL，本機快取資料夾：${DATA_DIR}`);
+} else if (!writable(DATA_DIR)) {
   // 預設直接停止啟動：正式環境如果磁碟沒掛上，寧可網站打不開，也不要開出一個空的資料庫讓大家以為資料不見、
   // 或在暫存區輸入新資料後又消失。只有測試環境明確設定 ALLOW_EPHEMERAL_DATA=1 才改用暫存資料夾。
   if (process.env.ALLOW_EPHEMERAL_DATA !== '1') {

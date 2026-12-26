@@ -18,6 +18,7 @@
     "multer": "^2.0.2",
     "pizzip": "^3.1.7",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
-    "iconv-lite": "^0.6.3"
+    "iconv-lite": "^0.6.3",
+    "pg": "^8.16.3"
   }
 }

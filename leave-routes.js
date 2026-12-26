@@ -406,7 +406,7 @@ module.exports = function registerLeaveRoutes(app, d) {
     app.get(`${base}/leave/approvals`, mw, wrap((req, res) => {
       const u = getUser(req); const tid = tenantId(req); sweep(tid);
       const pending = db.prepare("SELECT * FROM leave_requests WHERE tenant_id=? AND status='pending' ORDER BY start_date,id").all(tid).filter(r => canDecide(r, u));
-      const doneIds = db.prepare("SELECT DISTINCT request_id FROM leave_actions WHERE tenant_id=? AND actor_id=? AND action IN ('approve','reject','admin_approve') ORDER BY id DESC LIMIT 100").all(tid, u.id).map(x => x.request_id);
+      const doneIds = db.prepare("SELECT request_id FROM leave_actions WHERE tenant_id=? AND actor_id=? AND action IN ('approve','reject','admin_approve') GROUP BY request_id ORDER BY MAX(id) DESC LIMIT 100").all(tid, u.id).map(x => x.request_id);
       const done = doneIds.map(id => reload(id)).filter(Boolean).filter(r => r.staff_id !== u.id);
       res.set('Cache-Control', 'no-store'); res.json({ pending: pending.map(r => out(r, u)), done: done.map(r => out(r, u)) });
     }));

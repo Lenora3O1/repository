@@ -80,6 +80,26 @@ function s3request(c, method, key, { query = {}, body = null, file = null, size 
   });
 }
 
+// PostgreSQL 匯出：一行一筆 JSON。{"t":資料表,"cols":[欄位]} 之後接 {"r":[值…]}；二進位內容存成 {"$b64":"…"}
+const SKIP_TABLES = new Set(['http_sessions']);
+function dumpPg(db, file) {
+  const fd = fs.openSync(file, 'w');
+  const w = o => fs.writeSync(fd, JSON.stringify(o) + '\n');
+  try {
+    const tables = db.prepare("SELECT table_name AS t FROM information_schema.tables WHERE table_schema=current_schema() AND table_type='BASE TABLE' ORDER BY table_name").all().map(r => r.t).filter(t => !SKIP_TABLES.has(t));
+    w({ format: 'hesi-pg-1', at: new Date().toISOString(), tables: tables.length });
+    for (const t of tables) {
+      const cols = db.prepare(`PRAGMA table_info("${t}")`).all().map(c => c.name);
+      w({ t, cols });
+      for (let off = 0; ; off += 500) {
+        const rows = db.prepare(`SELECT * FROM "${t}" LIMIT 500 OFFSET ${off}`).all();
+        for (const r of rows) w({ r: cols.map(c => (Buffer.isBuffer(r[c]) ? { $b64: r[c].toString('base64') } : r[c] === undefined ? null : r[c])) });
+        if (rows.length < 500) break;
+      }
+    }
+  } finally { fs.closeSync(fd); }
+}
+
 module.exports = function createBackup({ db, DATA_DIR }) {
   const dir = path.join(DATA_DIR, 'backups'); try { fs.mkdirSync(dir, { recursive: true }); } catch {}
   const STATE = path.join(dir, 'state.json');
@@ -90,10 +110,18 @@ module.exports = function createBackup({ db, DATA_DIR }) {
   async function makeArchive() {
     const key = backupKey(); if (!key) throw new Error('沒有設定 DATA_ENCRYPTION_KEY，無法加密備份');
     const stamp = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 16).replace(/[-:T]/g, '').replace(/^(\d{8})/, '$1-');
-    const snap = path.join(dir, `snapshot-${process.pid}.sqlite`); try { fs.unlinkSync(snap); } catch {}
-    db.exec(`VACUUM INTO '${snap.replace(/'/g, "''")}'`); // 一致的資料庫快照（不中斷服務）
-    const entries = [{ file: snap, name: 'data.sqlite' }];
-    walk(DATA_DIR, '', entries, rel => rel === 'backups' || rel.startsWith('backups/') || /^data\.sqlite(-wal|-shm)?$/.test(rel) || rel === '.session-secret' || /\.tmp$/.test(rel));
+    let snap, entries;
+    if (db.isPg) {
+      // PostgreSQL：每個資料表匯出成 database.jsonl（上傳檔案存在 stored_files 資料表，也一起在裡面）
+      snap = path.join(dir, `snapshot-${process.pid}.jsonl`); try { fs.unlinkSync(snap); } catch {}
+      dumpPg(db, snap);
+      entries = [{ file: snap, name: 'database.jsonl' }];
+    } else {
+      snap = path.join(dir, `snapshot-${process.pid}.sqlite`); try { fs.unlinkSync(snap); } catch {}
+      db.exec(`VACUUM INTO '${snap.replace(/'/g, "''")}'`); // 一致的資料庫快照（不中斷服務）
+      entries = [{ file: snap, name: 'data.sqlite' }];
+      walk(DATA_DIR, '', entries, rel => rel === 'backups' || rel.startsWith('backups/') || /^data\.sqlite(-wal|-shm)?$/.test(rel) || rel === '.session-secret' || /\.tmp$/.test(rel));
+    }
     const out = path.join(dir, `hesi-${stamp}.tar.gz.enc`), tmp = out + '.part';
     const iv = crypto.randomBytes(12); const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
     const ws = fs.createWriteStream(tmp); ws.write(MAGIC); ws.write(iv);

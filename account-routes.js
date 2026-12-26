@@ -6,7 +6,15 @@ module.exports = function registerAccountRoutes(app, d) {
   const { db, getUser, tenantId, now, requireStaff, requireCompanyAdmin, requireCompanyPermission } = d;
   { const cols = db.prepare('PRAGMA table_info(staff_users)').all().map(c => c.name); if (!cols.includes('must_change_password')) db.exec('ALTER TABLE staff_users ADD COLUMN must_change_password INTEGER DEFAULT 0'); }
   // 所有新開的帳號（公司管理員、一般人員）初始密碼都是別人設定的，第一次登入一律要改
-  db.exec('CREATE TRIGGER IF NOT EXISTS trg_staff_users_must_change AFTER INSERT ON staff_users BEGIN UPDATE staff_users SET must_change_password=1 WHERE id=NEW.id; END;');
+  {
+    const pgTrigger = `CREATE OR REPLACE FUNCTION trg_staff_users_must_change() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.must_change_password := 1; RETURN NEW; END $$;
+      DROP TRIGGER IF EXISTS trg_staff_users_must_change ON staff_users;
+      CREATE TRIGGER trg_staff_users_must_change BEFORE INSERT ON staff_users FOR EACH ROW EXECUTE FUNCTION trg_staff_users_must_change()`;
+    const sqliteTrigger = 'CREATE TRIGGER IF NOT EXISTS trg_staff_users_must_change AFTER INSERT ON staff_users BEGIN UPDATE staff_users SET must_change_password=1 WHERE id=NEW.id; END;';
+    if (db.isPg) db.exec(pgTrigger);
+    else if (db.isShadow) { db.sqlite.exec(sqliteTrigger); db.pg.exec(pgTrigger); }
+    else db.exec(sqliteTrigger);
+  }
 
   const bad = (res, msg, code = 400) => res.status(code).json({ error: msg });
   const security = require('./security');
