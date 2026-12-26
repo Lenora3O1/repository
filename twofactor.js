@@ -35,7 +35,8 @@ const hashRecovery = c => crypto.createHash('sha256').update(String(c || '').toL
 function useRecovery(hashes, code) { const h = hashRecovery(code); const i = (hashes || []).indexOf(h); if (i < 0) return null; const rest = hashes.slice(); rest.splice(i, 1); return rest; }
 
 module.exports = function createTwoFactor({ db, DATA_DIR, now, fieldCrypto, security }) {
-  const required = () => security.isHosted() || process.env.REQUIRE_2FA === '1';
+  // 兩步驟驗證預設不開啟（負責人決定取消）；需要時設定環境變數 REQUIRE_2FA=1 即恢復
+  const required = () => process.env.REQUIRE_2FA === '1';
   // ---------- 公司帳號 ----------
   { const cols = db.prepare('PRAGMA table_info(staff_users)').all().map(c => c.name);
     for (const [c, t] of [['totp_secret', "TEXT DEFAULT ''"], ['totp_enabled', 'INTEGER DEFAULT 0'], ['totp_recovery_json', "TEXT DEFAULT '[]'"], ['totp_last_step', 'INTEGER DEFAULT 0']]) if (!cols.includes(c)) db.exec(`ALTER TABLE staff_users ADD COLUMN ${c} ${t}`); }

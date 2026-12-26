@@ -7,6 +7,9 @@ module.exports = function registerSecurityRoutes(app, d) {
   const PENDING_MS = 10 * 60 * 1000, MAX_TRIES = 5;
   const orgKind = u => { try { return getOrg()?.memberInfo(u)?.kind || ''; } catch { return ''; } };
   const needs2fa = u => twofa.required() && twofa.needsFor(u, { orgKind: orgKind(u), perms: effectivePermissions(u) || [] });
+  // 誰要用較嚴格的密碼：公司管理員（含負責人）、負責人／總經理、部門主管、有財務／會計／薪資權限的人
+  const STRONG_PERMS = ['company-accounting', 'company-finance', 'company-ap', 'company-ar', 'company-expense', 'company-ledger', 'company-payroll-slips', 'company-payroll-stats', 'company-payroll-advances'];
+  const needsStrongPassword = u => !!u && (u.role === 'company_admin' || ['owner', 'gm', 'dept_head'].includes(orgKind(u)) || (effectivePermissions(u) || []).some(p => STRONG_PERMS.includes(p)));
   const isBoss = u => !!u && (u.role === 'company_admin' || ['owner', 'gm'].includes(orgKind(u)));
   const log = (u, action, detail) => { try { db.prepare('INSERT INTO audit_logs (tenant_id,employee_id,employee_name,action,module,record_type,record_id,detail,created_at) VALUES (?,?,?,?,?,?,?,?,?)').run(u.tenant_id, u.employee_id, u.name, action, 'security', 'staff_user', String(u.id), detail, now()); } catch {} };
 
@@ -172,5 +175,5 @@ module.exports = function registerSecurityRoutes(app, d) {
     res.json({ success: true });
   });
 
-  return { startIfNeeded, adminStart, needs2fa, accessLog, untrustAll, trustedCount };
+  return { startIfNeeded, adminStart, needs2fa, needsStrongPassword, accessLog, untrustAll, trustedCount };
 };

@@ -19,7 +19,10 @@ module.exports = function registerAccountRoutes(app, d) {
   const bad = (res, msg, code = 400) => res.status(code).json({ error: msg });
   const security = require('./security');
   const mobileOf = u => { try { return db.prepare('SELECT mobile FROM hr_profiles WHERE staff_id=?').get(u.id)?.mobile || ''; } catch { return ''; } };
-  const rule = (pw, u) => security.passwordProblem(pw, { account: u.employee_id, mobile: mobileOf(u) });
+  // 密碼規則分兩種：一般人員可用 6 碼以上數字；負責人、管理員、高階主管、財務相關人員要用嚴格規則（見 security.js）
+  const strongFor = u => { try { return d.needsStrongPassword ? !!d.needsStrongPassword(u) : true; } catch { return true; } };
+  const rule = (pw, u) => security.passwordProblem(pw, { account: u.employee_id, mobile: mobileOf(u), strong: strongFor(u) });
+  const ruleInfo = (req, res) => { const u = getUser(req); if (!u) return bad(res, '尚未登入', 401); res.json({ strong: strongFor(u) }); };
   // 登入成功時檢查：原本的密碼不符合新規則（例如 123456、pass1234），下一步就要求本人改密碼
   d.checkWeakOnLogin = (u, pw) => { if (!u || u.must_change_password) return; if (rule(pw, u)) db.prepare('UPDATE staff_users SET must_change_password=1 WHERE id=?').run(u.id); };
   function change(req, res) {
@@ -33,6 +36,8 @@ module.exports = function registerAccountRoutes(app, d) {
     res.json({ success: true });
   }
   // requireStaff／requireCompanyAdmin 會放行 /password（見 server.js PASSWORD_FREE_PATH）
+  app.get('/api/staff/password-rule', requireStaff, ruleInfo);
+  app.get('/api/company/my/password-rule', requireCompanyAdmin, ruleInfo);
   app.post('/api/staff/password', requireStaff, change);
   app.post('/api/company/my/password', requireCompanyAdmin, change);
 
