@@ -23,7 +23,8 @@ function verify(secret, code, lastStep = 0) {
   return 0;
 }
 const newSecret = () => b32encode(crypto.randomBytes(20));
-const otpauth = (secret, label, issuer = '鶴絲物業管理系統') => `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent(label)}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`;
+// QR 碼內容盡量短（中文網址編碼後很長，QR 碼會很密、手機不好掃）：發行者只寫一次，SHA1／6 位／30 秒是預設值不另外寫
+const otpauth = (secret, label, issuer = '鶴絲物業') => `otpauth://totp/${encodeURIComponent(label)}?secret=${secret}&issuer=${encodeURIComponent(issuer)}`;
 // 備用碼：10 組，各 10 碼（xxxxx-xxxxx），只存雜湊
 function newRecovery() {
   const A = 'abcdefghjkmnpqrstuvwxyz23456789';

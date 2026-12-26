@@ -5,14 +5,14 @@
   .tfa-back{position:fixed;inset:0;z-index:2700;background:rgba(29,13,12,.5);display:flex;align-items:center;justify-content:center;padding:14px;overflow:auto}
   .tfa-box{background:#FCFAF1;color:#1D0D0C;border-radius:16px;max-width:460px;width:100%;padding:22px 20px;box-shadow:0 18px 50px rgba(0,0,0,.25);font-family:inherit;max-height:96vh;overflow:auto}
   .tfa-box h3{margin:0 0 6px;font-size:1.15rem}.tfa-box p,.tfa-box li{color:#5F403B;font-size:.92rem;line-height:1.6;margin:0 0 10px}.tfa-box ol{padding-left:20px;margin:0 0 10px}
-  .tfa-qr{display:flex;justify-content:center;background:#fff;border-radius:12px;padding:10px;margin:6px 0 8px}.tfa-qr svg{width:190px;height:190px}
+  .tfa-qr{display:flex;justify-content:center;background:#fff;border-radius:12px;padding:10px;margin:6px 0 8px}.tfa-qr svg{width:min(260px,70vw);height:auto;aspect-ratio:1}
   .tfa-key{font-family:ui-monospace,Menlo,Consolas,monospace;background:#F3ECE6;border-radius:8px;padding:8px 10px;word-break:break-all;font-size:.86rem;text-align:center;letter-spacing:.05em}
   .tfa-code{font-size:1.6rem;letter-spacing:.35em;text-align:center;font-weight:800;width:100%;box-sizing:border-box;padding:10px;border:1px solid #D9C7BE;border-radius:12px;margin:6px 0}
   .tfa-err{color:#A52828;font-size:.88rem;min-height:1.2em;margin:4px 0}
   .tfa-row{display:flex;gap:8px;justify-content:flex-end;margin-top:10px;flex-wrap:wrap}.tfa-row button{min-width:96px}
   .tfa-link{all:unset;cursor:pointer;color:#7A5F58;font-size:.86rem;text-decoration:underline}
   .tfa-rec{display:grid;grid-template-columns:1fr 1fr;gap:6px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:1rem;background:#fff;border:1px dashed #C9B3A8;border-radius:12px;padding:12px;margin:8px 0;text-align:center}`;document.head.appendChild(s);}
-  function qrSvg(text){try{const q=window.qrcode(0,'M');q.addData(text);q.make();return q.createSvgTag({cellSize:4,margin:2,scalable:true});}catch(e){return '';}}
+  function qrSvg(text){try{const q=window.qrcode(0,'L');q.addData(text);q.make();return q.createSvgTag({cellSize:4,margin:2,scalable:true});}catch(e){return '';}}
   function modal(html){css();const b=document.createElement('div');b.className='tfa-back';b.innerHTML=`<div class="tfa-box" role="dialog" aria-modal="true">${html}</div>`;document.body.appendChild(b);return b;}
   async function post(url,body){const r=await fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});let d={};try{d=await r.json();}catch{}return {r,d};}
   // 顯示備用碼（只顯示這一次）
