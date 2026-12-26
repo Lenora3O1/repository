@@ -87,8 +87,23 @@ function adminPasswordProblem(pass) {
 // ---------- 密碼規則 ----------
 // 至少 8 碼、英文和數字都要有、不能和帳號或手機相同、不能是常見密碼或連續／重複的字
 const COMMON = new Set(['password', 'password1', 'passw0rd', 'qwerty123', 'abc12345', 'abcd1234', 'a1234567', 'aa123456', 'pass1234', 'admin123', 'iloveyou1', 'qwer1234', 'asdf1234', 'zxcv1234', 'test1234', 'user1234', 'abc123456', '1qaz2wsx', 'qaz123456', 'a12345678', 'p@ssw0rd']);
-function passwordProblem(pw, { account = '', mobile = '' } = {}) {
+// 一般人員（現場人員、內勤非主管）：可以只用數字，至少 6 碼，不能是同一個數字重複或連續數字。
+// 公司負責人、公司管理員、總經理、部門主管、有財務／會計／薪資權限的人：用下面較嚴格的規則（strong）。
+const COMMON_PIN = new Set(['123123', '112233', '121212', '123321', '111222', '520520', '147258', '159753', '123654', '000123']);
+function pinProblem(pw, { mobile = '' } = {}) {
+  if (pw.length < 6) return '密碼至少 6 碼（可以只用數字）';
+  if (pw.length > 64) return '密碼太長（最多 64 碼）';
+  if (/^(.)\1+$/.test(pw)) return '密碼不能是同一個字重複（例如 111111）';
+  const low = pw.toLowerCase(); const seq = '01234567890'; const rev = '09876543210';
+  if (/^\d+$/.test(pw) && (seq.includes(pw) || rev.includes(pw))) return '密碼不能是連續的數字（例如 123456）';
+  if (COMMON_PIN.has(low) || COMMON.has(low)) return '這個密碼太常見、容易被猜到，請換一個';
+  const dg = s => String(s || '').replace(/\D/g, '');
+  if (mobile && dg(mobile).length >= 9 && dg(pw).includes(dg(mobile).slice(-9))) return '密碼不能包含手機號碼';
+  return '';
+}
+function passwordProblem(pw, { account = '', mobile = '', strong = true } = {}) {
   pw = String(pw || '');
+  if (!strong) return pinProblem(pw, { mobile });
   if (pw.length < 8) return '密碼至少 8 碼';
   if (pw.length > 64) return '密碼太長（最多 64 碼）';
   if (!/[A-Za-z]/.test(pw) || !/\d/.test(pw)) return '密碼要同時有英文字母和數字';

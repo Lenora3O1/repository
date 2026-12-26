@@ -252,7 +252,7 @@ app.use((req,res,next)=>securityApi?securityApi.accessLog(req,res,next):next());
 
 function requireSuperAdmin(req,res,next){ if(req.session?.isAdmin) return next(); res.set('X-Relogin','1'); return res.status(401).json({error:'尚未登入總後臺或登入已過期'}); }
 // 第一次登入（或管理員重設密碼後）必須先修改密碼，其他功能暫停使用
-const PASSWORD_FREE_PATH=/\/(session|password|logout|login|branding|ui-text|menu-config)$/;
+const PASSWORD_FREE_PATH=/\/(session|password|password-rule|logout|login|branding|ui-text|menu-config)$/;
 function mustChangePassword(req,res,u){ if(u && u.must_change_password && !PASSWORD_FREE_PATH.test(String(req.path||''))){ res.status(403).json({error:'請先修改密碼後再使用系統',must_change_password:true}); return true; } return false; }
 function requireStaff(req,res,next){ const u=getUser(req); if(mustChangePassword(req,res,u)) return; const t=u?.tenant_id?db.prepare('SELECT status FROM tenants WHERE id=?').get(u.tenant_id):null; if(u && u.is_active && u.tenant_id && t?.status==='active') return next(); if(!u)res.set('X-Relogin','1'); return res.status(401).json({error:u?'帳號已停用、公司已停用或尚未登入':'登入已逾時，請重新登入',relogin:!u}); }
 function requireStaffFiller(req,res,next){ const u=getUser(req); const t=u?.tenant_id?db.prepare('SELECT status FROM tenants WHERE id=?').get(u.tenant_id):null; if(u && u.is_active && u.tenant_id && t?.status==='active' && u.role!=='company_admin' && hasSiteAccess(u)) return next(); return res.status(403).json({error:'此帳號沒有啟用中的駐點案場，請使用公司內部後台或先設定駐點案場'}); }
@@ -2896,6 +2896,7 @@ app.get('/healthz',(req,res)=>{try{db.prepare('SELECT 1').get();res.json({ok:tru
 const backupApi=require('./backup')({db,DATA_DIR});backupApi.schedule();
 const twofa=require('./twofactor')({db,DATA_DIR,now,fieldCrypto:db.fieldCrypto,security});
 securityApi=require('./security-routes')(app,{db,getUser,tenantId,now,requireCompanyAdmin,requireSuperAdmin,twofa,security,fieldCrypto:db.fieldCrypto,effectivePermissions,getOrg:()=>orgApi,finishStaffLogin,recordLoginFail,lockMessage,isOwnerAccount,backup:backupApi,uploadScan});
+accountDeps.needsStrongPassword=u=>securityApi?securityApi.needsStrongPassword(u):true;
 app.post('/api/admin/backup/run',requireSuperAdmin,async(req,res)=>{try{const st=await backupApi.run('manual');res.json({success:!st.last_error||/尚未設定異地/.test(st.last_error),status:backupApi.status()});}catch(e){res.status(500).json({error:e.message});}});
 try{db.fieldCrypto.activate();}catch(e){console.error("[資安] 個資加密啟用失敗：",e.message);}
 app.listen(PORT,()=>console.log(`V4 伺服器已啟動：http://localhost:${PORT}`));
